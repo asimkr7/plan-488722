@@ -1,0 +1,224 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>24x52 East-facing house - concept v2</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;overflow:hidden;background:#eef1f4}
+#ui{position:absolute;top:10px;left:10px;z-index:5;background:#fffffffa;padding:10px 12px;border-radius:8px;font-size:13px;box-shadow:0 2px 8px #0002;max-width:290px;line-height:1.7}
+#ui button{margin:1px;padding:3px 8px;border:1px solid #bbb;background:#fff;border-radius:5px;cursor:pointer}
+#ui button.on{background:#2d6cdf;color:#fff;border-color:#2d6cdf}
+.lbl{font-size:11px;background:#ffffffd9;padding:1px 5px;border-radius:3px;color:#222;white-space:nowrap;text-align:center}
+.lbl b{display:block}
+.nb{font-size:11px;color:#555;background:#ffffffb0;padding:1px 4px;border-radius:3px}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head><body>
+<div id="ui">
+<b>24 × 52 ft · East-facing · G+1 · Concept v2</b><br>
+View: <button data-v="G">Ground</button><button data-v="F">First</button><button data-v="A" class="on">Full house</button><br>
+<label><input type="checkbox" id="nb" checked> Neighbour houses</label>
+height <input type="range" id="nh" min="0" max="40" value="26" style="width:70px"> <span id="nhv">26 ft</span><br>
+Date: <select id="dt"><option value="80">21 Mar / 23 Sep</option><option value="172">21 Jun (summer)</option><option value="355">21 Dec (winter)</option></select><br>
+Time: <input type="range" id="hr" min="6" max="18" step="0.25" value="10" style="width:110px"> <span id="hrv"></span><br>
+Latitude: <input id="lat" type="number" value="13" step="0.5" style="width:60px"> °N<br>
+<small>Drag = rotate · scroll = zoom · right-drag = pan · time is solar time</small>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {CSS2DRenderer, CSS2DObject} from 'three/addons/renderers/CSS2DRenderer.js';
+
+// World axes: x = distance WEST from the road (0..52), y = up, z = distance NORTH from south boundary (0..24). Units: feet.
+const D2R = Math.PI/180;
+const C = {porch:0xb9b9b9, garden:0x9cc48a, living:0xe2c9a6, kitchen:0xedd9a3, court:0x8fbf7f, bed:0xc8d7e6, wet:0xa6d0d4, stair:0xcfcfcf, terrace:0xd9c9ae};
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xdfe9f3);
+const camera = new THREE.PerspectiveCamera(45, innerWidth/innerHeight, 0.5, 2000);
+camera.position.set(-50, 58, -42);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight); renderer.setPixelRatio(devicePixelRatio);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+const lr = new CSS2DRenderer(); lr.setSize(innerWidth, innerHeight);
+Object.assign(lr.domElement.style, {position:'absolute', top:'0', pointerEvents:'none'});
+document.body.appendChild(lr.domElement);
+const controls = new OrbitControls(camera, renderer.domElement); controls.target.set(26, 8, 12); controls.update();
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8070, 1.1));
+const sun = new THREE.DirectionalLight(0xfff3dd, 2.6); sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, {left:-75, right:75, top:75, bottom:-75, near:1, far:500});
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
+scene.add(sun); scene.add(sun.target); sun.target.position.set(26, 0, 12);
+const sunBall = new THREE.Mesh(new THREE.SphereGeometry(2.2), new THREE.MeshBasicMaterial({color:0xffcc33})); scene.add(sunBall);
+
+const M = (c, o={}) => new THREE.MeshStandardMaterial({color:c, roughness:0.9, ...o});
+const wallM=M(0xf4efe4), slabM=M(0xe3ded2), stairM=M(0xbdb6a8), colM=M(0xd8d2c4), railM=M(0x444444), woodM=M(0x8a5a35);
+const glassM=M(0x9fd3ff,{transparent:true, opacity:0.28, depthWrite:false, roughness:0.1});
+const polyM=M(0xffffff,{transparent:true, opacity:0.35, depthWrite:false});
+const nbM=M(0xa7a7a7,{transparent:true, opacity:0.45});
+
+const G0=new THREE.Group(), G1=new THREE.Group(), G2=new THREE.Group(), NB=new THREE.Group(), L0=new THREE.Group(), L1=new THREE.Group();
+scene.add(G0, G1, G2, NB, L0, L1);
+
+function box(g,x1,x2,y1,y2,h1,h2,mat,cast=true){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(x2-x1), h2-h1, Math.abs(y2-y1)), mat);
+  m.position.set((x1+x2)/2, (h1+h2)/2, (y1+y2)/2); m.castShadow = cast; m.receiveShadow = true; g.add(m); return m;
+}
+function label(g, html, x, h, y, cls='lbl'){ const d=document.createElement('div'); d.className=cls; d.innerHTML=html; const o=new CSS2DObject(d); o.position.set(x,h,y); g.add(o); return o; }
+// Axis-aligned wall from (x1,y1) to (x2,y2). ops: [start, end, sill, head, type] along the wall; type 'door'/'open' = no glass.
+function wall(g,x1,y1,x2,y2,t,h0,h1,ops=[]){
+  const hz = (y1===y2), L = hz ? x2-x1 : y2-y1;
+  const seg=(a,b,z0,z1,m,c=true)=>{ if(b-a<0.02||z1-z0<0.02) return;
+    hz ? box(g,x1+a,x1+b,y1-t/2,y1+t/2,z0,z1,m,c) : box(g,x1-t/2,x1+t/2,y1+a,y1+b,z0,z1,m,c); };
+  let c=0;
+  for (const [s,e,sill,head,type] of [...ops].sort((p,q)=>p[0]-q[0])) {
+    seg(c,s,h0,h1,wallM); seg(s,e,h0,h0+sill,wallM); seg(s,e,h0+head,h1,wallM);
+    if (!type) hz ? box(g,x1+s,x1+e,y1-0.04,y1+0.04,h0+sill,h0+head,glassM,false) : box(g,x1-0.04,x1+0.04,y1+s,y1+e,h0+sill,h0+head,glassM,false);
+    if (type==='door' && s===1 && x1===6) seg(s,e,h0,h0+head,woodM); // main door leaf
+    c=e;
+  }
+  seg(c,L,h0,h1,wallM);
+}
+function rail(g,x1,y1,x2,y2,h0){
+  if (y1===y2){ box(g,x1,x2,y1-0.05,y1+0.05,h0,h0+3.3,glassM,false); box(g,x1,x2,y1-0.12,y1+0.12,h0+3.3,h0+3.5,railM); }
+  else { box(g,x1-0.05,x1+0.05,y1,y2,h0,h0+3.3,glassM,false); box(g,x1-0.12,x1+0.12,y1,y2,h0+3.3,h0+3.5,railM); }
+}
+function rooms(g, Lg, list, lev){
+  for (const [x1,x2,y1,y2,name,dim,col,l=lev] of list){
+    if (col!==null) box(g,x1,x2,y1,y2,l,l+0.05,M(col),false);
+    label(Lg, `<b>${name}</b>${dim?dim+' ft':''}`, (x1+x2)/2, l+1.5, (y1+y2)/2);
+  }
+}
+function stair(g,h0,h1){ // dog-leg in x6-16, y17-24
+  const n=9, r=(h1-h0)/(2*n), tr=7/n;
+  for(let i=0;i<n;i++) box(g,6+i*tr,6+(i+1)*tr,17,20.5,h0+i*r-0.6,h0+(i+1)*r,stairM);
+  box(g,13,16,17,24,h0+n*r-0.6,h0+n*r,stairM);
+  for(let i=0;i<n;i++) box(g,13-(i+1)*tr,13-i*tr,20.5,24,h0+(n+i)*r-0.6,h0+(n+i+1)*r,stairM);
+}
+const E=0.75, I=0.375, GL=1.5, FL=12, RL=22.5;
+
+// ---------- SITE ----------
+box(scene,-200,250,-200,250,-0.6,0,M(0xdfe6d8),false).receiveShadow=true;
+box(scene,-26,0,-80,104,0,0.03,M(0x5a5a5a),false);
+label(scene,'<b>ROAD (East)</b>',-12,1,12);
+const nbs=[[0,52,24.4,50,'North neighbour'],[0,52,-26,-0.4,'South neighbour'],[52.4,80,-26,50,'West neighbour']].map(([x1,x2,y1,y2,n])=>{
+  const m=box(NB,x1,x2,y1,y2,0,1,nbM); const l=label(NB,n,(x1+x2)/2,27,(y1+y2)/2,'nb'); return [m,l];});
+
+// ---------- GROUND FLOOR ----------
+box(G0,6,52,10,24,0,GL,slabM); box(G0,16,52,0,10,0,GL,slabM); box(G0,0,16,0,10,0,0.5,slabM);
+rooms(G0,L0,[
+ [0,16,0,10,'Car porch','16×10',C.porch,0.5],
+ [0,6,10,24,'Garden + entry','',C.garden,0.02],
+ [6,16,10,17,'Foyer + powder WC','10×7',C.living],
+ [6,16,17,24,'Stair','',null],
+ [16,29,10,24,'Living','13×14',C.living],
+ [16,29,0,10,'Dining + kitchen','13×10',C.kitchen],
+ [29,36,0,6,'Passage','7×6',C.living],
+ [29,36,6,24,'Courtyard<br>(open to sky)','7×18',C.court],
+ [36,39.5,0,24,'Verandah','3.5 wide',C.living],
+ [39.5,52,0,12,'Bedroom 1','12.5×12',C.bed],
+ [39.5,52,12,24,'Bedroom 2','12.5×12',C.bed],
+ [46,52,0,5.5,'Bath 1','',C.wet,GL+0.02],
+ [46,52,18.5,24,'Bath 2','',C.wet,GL+0.02],
+],GL);
+const h1g=FL-0.5;
+[
+ [6,24,52,24,E],[52,0,52,24,E],[16,0,52,0,E],
+ [6,10,6,24,E,[[1,4.5,0,7.5,'door'],[8,13,3,7.5]]],
+ [6,10,16,10,E,[[1,4,3,7.5]]],
+ [16,0,16,10,E,[[1.5,8.5,2.5,8]]],
+ [16,10,16,24,I,[[1,6,0,8,'open'],[8,13,0,8,'open']]],
+ [6,17,16,17,I,[[0,3.5,0,8,'open']]],
+ [12,10,12,14,I],[12,14,16,14,I,[[0.5,3,0,7,'door']]],
+ [29,6,29,24,I,[[0.5,3.5,3,7.5],[5,17,0.5,8.5]]],
+ [29,6,36,6,I,[[0.5,6.5,0,8.5]]],
+ [39.5,0,39.5,24,I,[[0.5,3.5,0,7,'door'],[5,11,2,8],[13,19,2,8],[20.5,23.5,0,7,'door']]],
+ [39.5,12,52,12,I],
+ [46,0,46,5.5,I,[[1.5,4,0,7,'door']]],[46,5.5,52,5.5,I],
+ [46,18.5,46,24,I,[[1.5,4,0,7,'door']]],[46,18.5,52,18.5,I],
+].forEach(([a,b,c,d,t,o=[]])=>wall(G0,a,b,c,d,t,GL,h1g,o));
+stair(G0,GL,FL);
+for (const y of [0.45,9.55,23.55]) box(G0,2.55,3.45,y-0.45,y+0.45,0,FL-0.5,colM);
+// compound walls + gate gap
+box(G0,-0.25,0.25,10,12,0,4,wallM); box(G0,-0.25,0.25,15,24,0,4,wallM);
+box(G0,0,6,23.75,24.25,0,5,wallM); box(G0,0,16,-0.25,0.25,0,5,wallM);
+// car (14 ft hatchback/compact sedan)
+const carM=M(0xb8322f,{roughness:0.4});
+box(G0,1.2,15.2,2.1,7.9,0.9,3.4,carM); box(G0,4.5,12,2.4,7.6,3.4,5.0,M(0x30343a,{roughness:0.3}));
+// courtyard tree
+const trunk=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.4,9),woodM); trunk.position.set(32.5,GL+4.5,15); trunk.castShadow=true; G0.add(trunk);
+const leaf=new THREE.Mesh(new THREE.SphereGeometry(2.8,16,12),M(0x4f8a3c)); leaf.position.set(32.5,GL+10,15); leaf.castShadow=true; G0.add(leaf);
+
+// ---------- FIRST FLOOR ----------
+[[0,29,0,17],[0,6,17,24],[16,29,17,24],[29,39.5,0,6],[39.5,52,0,24]].forEach(([a,b,c,d])=>box(G1,a,b,c,d,FL-0.5,FL,slabM));
+box(G1,36,39.5,6,24,FL-0.15,FL,polyM,false);
+rooms(G1,L1,[
+ [0,3,0,24,'Balcony','3 wide',C.terrace],
+ [3,16,0,14,'Bedroom 3','13×14',C.bed],
+ [3,16,14,17,'Lobby','',C.living],[3,6,17,24,'',null,C.living],
+ [16,22,0,6,'Bath 3','6×6',C.wet],
+ [22,29,0,6,'Study nook','7×6',C.living],
+ [16,29,6,24,'Family lounge','13×18',C.living],
+ [29,39.5,0,6,'Bridge','10.5×6',C.living],
+ [39.5,52,6,24,'Terrace + pergola','12.5×18',C.terrace],
+ [39.5,46,0,6,'',null,C.terrace],
+ [46,52,0,6,'Utility / wash','6×6',C.wet],
+],FL);
+label(L1,'<b>Courtyard void</b>(double height)',32.5,FL+1.5,15);
+label(L1,'<b>Polycarbonate roof</b>over verandah',37.75,FL+1.5,20);
+const h1f=RL-0.5;
+[
+ [3,24,39.5,24,E],[3,0,39.5,0,E],
+ [3,0,3,24,E,[[1.5,9,2,8.5],[10,13,0,8,'door'],[17,22,3,8]]],
+ [3,14,16,14,I,[[1,4,0,7,'door']]],
+ [16,0,16,14,I,[[1.5,4,0,7,'door']]],
+ [16,14,16,24,I,[[0.5,3,0,8,'open']]],
+ [22,0,22,6,I],[16,6,22,6,I],
+ [29,6,29,24,I,[[1,17,0.5,8.5]]],
+ [39.5,0,39.5,6,I,[[1,4.5,0,7.5,'door']]],
+ [46,0,46,6,I,[[1.5,4,0,7,'door']]],[46,6,52,6,I],[52,0,52,6,E],[46,0,52,0,E],
+].forEach(([a,b,c,d,t,o=[]])=>wall(G1,a,b,c,d,t,FL,h1f,o));
+[[39.5,24,52,24],[52,6,52,24],[39.5,0,46,0]].forEach(([a,b,c,d])=>wall(G1,a,b,c,d,E,FL,FL+3.5));
+[[29,6,39.5,6],[39.5,6,39.5,24],[0,0,0,24],[0,0,3,0],[0,24,3,24],[6,17,16,17]].forEach(([a,b,c,d])=>rail(G1,a,b,c,d,FL));
+stair(G1,FL,RL);
+for (const [x,y] of [[39.9,6.4],[51.6,6.4],[39.9,23.6],[51.6,23.6]]) box(G1,x-0.2,x+0.2,y-0.2,y+0.2,FL,RL-0.5,woodM);
+for (let x=40; x<=51.5; x+=1.5) box(G1,x,x+0.25,6,24,RL-0.9,RL-0.4,woodM);
+box(G1,39.5,52,6.2,6.6,RL-1.3,RL-0.9,woodM); box(G1,39.5,52,23.4,23.8,RL-1.3,RL-0.9,woodM);
+
+// ---------- ROOF ----------
+[[0,29,0,24],[29,39.5,0,6],[46,52,0,6]].forEach(([a,b,c,d])=>box(G2,a,b,c,d,RL-0.5,RL,slabM));
+[[0,0,0,24],[0,24,29,24],[29,6,29,24],[29,6,39.5,6],[39.5,0,39.5,6],[0,0,39.5,0]].forEach(([a,b,c,d])=>wall(G2,a,b,c,d,0.5,RL,RL+3));
+box(G2,6,16,17,24,RL,RL+8,wallM); box(G2,5.9,6,20.6,23.4,RL,RL+7,woodM);
+const tank=new THREE.Mesh(new THREE.CylinderGeometry(2,2,4,24),M(0x333333)); tank.position.set(11,RL+10,20.5); tank.castShadow=true; G2.add(tank);
+label(G2,'<b>Roof</b>stair head + water tank',11,RL+15,20.5);
+
+// ---------- UI ----------
+const $=id=>document.getElementById(id);
+function setView(v){
+  G1.visible = v!=='G'; G2.visible = v==='A'; L0.visible = v==='G'; L1.visible = v==='F';
+  document.querySelectorAll('[data-v]').forEach(b=>b.classList.toggle('on', b.dataset.v===v));
+  syncLabels();
+}
+// CSS2DRenderer checks only each label's own flag, so copy group visibility onto labels.
+function syncLabels(){ for (const g of [G0,G1,G2,NB,L0,L1]) g.traverse(o=>{ if (o.isCSS2DObject) o.visible = g.visible; }); }
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>setView(b.dataset.v));
+function setNb(){ const h=+$('nh').value; $('nhv').textContent=h+' ft'; NB.visible=$('nb').checked;
+  for (const [m,l] of nbs){ m.scale.y=Math.max(h,0.01); m.position.y=h/2; l.position.y=h+1; } syncLabels(); }
+$('nh').oninput=setNb; $('nb').onchange=setNb;
+function sunVec(lat,doy,hr){
+  const d=23.44*Math.sin(2*Math.PI*(284+doy)/365)*D2R, H=(hr-12)*15*D2R, p=lat*D2R;
+  const e=-Math.cos(d)*Math.sin(H), n=Math.sin(d)*Math.cos(p)-Math.cos(d)*Math.cos(H)*Math.sin(p), u=Math.sin(d)*Math.sin(p)+Math.cos(d)*Math.cos(H)*Math.cos(p);
+  return new THREE.Vector3(-e,u,n);
+}
+function setSun(){
+  const v=sunVec(+$('lat').value, +$('dt').value, +$('hr').value), ctr=new THREE.Vector3(26,0,12);
+  sun.position.copy(ctr).addScaledVector(v,220); sunBall.position.copy(ctr).addScaledVector(v,120);
+  const alt=Math.asin(Math.max(-1,Math.min(1,v.y)))/D2R; sun.intensity=alt>0?2.6:0; sunBall.visible=alt>0;
+  const hr=+$('hr').value, hh=Math.floor(hr), mm=Math.round((hr-hh)*60);
+  $('hrv').textContent=`${hh}:${String(mm).padStart(2,'0')} · sun ${alt.toFixed(0)}° up`;
+}
+['hr','dt','lat'].forEach(id=>$(id).oninput=setSun);
+setView('A'); setNb(); setSun();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); lr.setSize(innerWidth,innerHeight);});
+renderer.setAnimationLoop(()=>{controls.update(); renderer.render(scene,camera); lr.render(scene,camera);});
+window.__ready=true;
+</script>
+</body></html>
